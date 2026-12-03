@@ -82,7 +82,8 @@ class HermesApi(
      * (`_resolve_route` / requested-model, verified live: `runtime.model` comes back as asked).
      */
     fun submitRun(input: String, sessionId: String, idempotencyKey: String, model: String = VIRTUAL_MODEL): RunAccepted {
-        val body = "{\"input\":${esc(input)},\"session_id\":${esc(sessionId)},\"model\":${esc(model)}}"
+        val body = "{\"input\":${esc(input)},\"session_id\":${esc(sessionId)},\"model\":${esc(model)}," +
+            "\"instructions\":${esc(dev.hermes.wearos.data.ChannelStyle.SPOKEN_INSTRUCTIONS)}}"
         client.newCall(request("$baseUrl/v1/runs", body, mapOf("Idempotency-Key" to idempotencyKey))).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw ApiException(r.code, "run submit ${r.code}: ${text.take(160)}")
