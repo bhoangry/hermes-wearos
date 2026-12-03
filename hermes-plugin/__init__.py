@@ -130,7 +130,9 @@ def _get_secret_for(profile: str, name: str) -> Optional[str]:
         return None
     try:
         from agent.secret_scope import build_profile_secret_scope
-        return build_profile_secret_scope(home).get(name)
+        scope = build_profile_secret_scope(home)
+        # .env keys are UPPER_SNAKE; the declarations here are lowercase names.
+        return scope.get(name) or scope.get(str(name).upper())
     except Exception:
         return None
 
@@ -148,7 +150,10 @@ def _cred(profile: str = "") -> tailscale.Credential:
     transactions run on plugin threads without a request secret scope, so the
     fallback builds the owning profile's file scope explicitly."""
     who = str(profile or _running_profile())
-    client_id = str(_cfg("tailscale_oauth_client_id", "") or "")
+    # CLI subcommands run before register(), so _CTX (and its config) can be None:
+    # fall back to the same profile secret scope the client secret already uses.
+    client_id = str(_cfg("tailscale_oauth_client_id", "") or
+                    _get_secret_for(who, "tailscale_oauth_client_id") or "")
     client_secret = _get_secret_for(who, "tailscale_oauth_client_secret") or ""
     if client_id and client_secret:
         return tailscale.Credential(client_id=client_id, client_secret=client_secret)

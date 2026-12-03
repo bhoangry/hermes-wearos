@@ -95,7 +95,14 @@ class TailnetClient:
         if not self.cred.is_oauth:
             return self.cred.api_token
         body = self._request(
-            "POST", "/oauth/token", raw_body=b"grant_type=client_credentials",
+            "POST", "/oauth/token",
+            # Client credentials go in the form body: api.tailscale.com answers
+            # "API token invalid" to grant_type alone or to Basic auth without scope.
+            raw_body=urllib.parse.urlencode({
+                "grant_type": "client_credentials",
+                "client_id": self.cred.client_id,
+                "client_secret": self.cred.client_secret,
+            }).encode(),
             content_type="application/x-www-form-urlencoded", auth=False,
         )
         self._oauth_token = json.loads(body)["access_token"]
