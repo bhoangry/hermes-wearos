@@ -536,11 +536,12 @@ def _voiceout_register_engines() -> None:
     swallowed startup probe must never strand the owner's Play button; the
     first real click re-probes and registers (2026-11-10 owner report)."""
     try:
-        from . import align_parakeet, tts_air
+        from . import align_parakeet, tts_air, tts_ha
     except ImportError:              # flat loader outside a package context
         import align_parakeet        # type: ignore[no-redef]
         import tts_air               # type: ignore[no-redef]
-    for mod in (tts_air, align_parakeet):
+        import tts_ha                # type: ignore[no-redef]
+    for mod in (tts_ha, tts_air, align_parakeet):
         _singleton_alias(mod)
         try:
             mod.register_if_ready()

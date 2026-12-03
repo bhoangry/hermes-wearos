@@ -446,6 +446,17 @@ def delete_card(card_id: str) -> dict:
 # reached via a tiny subprocess helper, so an engine crash can't take the gateway with it.
 
 _SYNTH: dict[str, Callable] = {}
+
+# Owner ruling 2026-12-02: HA Cloud (RyanNeural) is the house voice — prefer it, and
+# let NeuTTS Air stay as the offline fallback when HA is unreachable.
+_ENGINE_PREF = ("ha", "air")
+
+
+def _engine() -> tuple:
+    for name in _ENGINE_PREF:
+        if name in _SYNTH:
+            return name, _SYNTH[name]
+    raise RuntimeError("no TTS engine registered")
 _ALIGN: dict[str, Callable] = {}
 
 
@@ -589,7 +600,8 @@ def _render_segment(seg: str, card, card_id, want_words: bool,
         hit["cached"] = True
         hit["speed"] = speed
         return hit
-    audio, rate = _SYNTH["air"](seg, card, 1.0)       # natural pace, always
+    engine, fn = _engine()
+    audio, rate = fn(seg, card, 1.0)                  # natural pace, always
     words: list[dict] = []
     if want_words and _ALIGN:
         try:
@@ -598,7 +610,7 @@ def _render_segment(seg: str, card, card_id, want_words: bool,
             words = []          # karaoke degrades to sentence mode, honestly
     out = {"ok": True, "tier": "gateway", "audio": audio, "rate": rate,
            "words": words, "align": "forced" if words else "none",
-           "speed": speed, "engine": "air"}
+           "speed": speed, "engine": engine}
     _cache_put(key, out)
     return out
 
@@ -632,7 +644,7 @@ def _stitch(parts: list[dict], gap_s: float = 0.08) -> dict:
     align = "forced" if words else parts[0].get("align", "none")
     return {"ok": True, "tier": "gateway", "audio": buf.getvalue(), "rate": rate,
             "words": words, "align": align, "speed": parts[0]["speed"],
-            "engine": "air"}
+            "engine": parts[0].get("engine", "air")}
 
 
 def synthesize(text: str, agent: str, *, want_words: bool = True,
@@ -716,7 +728,7 @@ _CACHE_MAX = 60
 def _synth_key(text: str, card_id: str, want_words: bool) -> str:
     # v2: speed dropped from the key (pacing rides playback, not the render).
     import hashlib
-    doc = f"v2\n{text}\n{card_id}\n{int(want_words)}"
+    doc = f"v3\n{text}\n{card_id}\n{int(want_words)}\n{_engine()[0]}"
     return hashlib.sha256(doc.encode("utf-8")).hexdigest()[:32]
 
 
