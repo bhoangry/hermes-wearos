@@ -6,7 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import dev.hermes.wearos.WearApp
 import dev.hermes.wearos.domain.AttentionPolicy
 import dev.hermes.wearos.domain.ChatMessage
@@ -54,17 +56,28 @@ fun VoiceHost(session: ChatSession, speak: SpeakAloud) {
     val liveOnScreen = AttentionPolicy.shouldSpeak(
         WearApp.Graph.isForeground, WearApp.Graph.viewingChatId, state.activeChatId,
     )
+    // The panel dozes in ~15 s, so a wrist-down mid-answer used to cut speech off mid-sentence
+    // and restart it on the next raise. Attention is decided when the answer STARTS: looking
+    // then means the whole answer is spoken even if the screen sleeps; an answer that settles
+    // while nobody was looking stays silent (the notification owns it).
+    var speaking by remember { mutableStateOf(false) }
     LaunchedEffect(state.live, state.busy, liveOnScreen) {
         val u = state.messages.lastOrNull { it.role == ChatMessage.Role.User }
-        if (u != null && u.id != lastUserId.longValue) speak.stop() // new ask cuts old speech
-        if (!liveOnScreen) {
+        if (u != null && u.id != lastUserId.longValue) {
+            speak.stop() // new ask cuts old speech
+            speaking = false
+        }
+        if (!liveOnScreen && !speaking) {
             // Walking away cuts the queue (owner: the ONLY time it should talk is with the
             // session live on screen). The skipped material is NOT replayed on return —
             // the wearer reads it; the notification already carried the landing.
             speak.stop()
             return@LaunchedEffect
         }
-        if (state.busy && state.live.isNotEmpty()) speak.feed(state.live)
+        if (state.busy && state.live.isNotEmpty()) {
+            speaking = true
+            speak.feed(state.live)
+        }
     }
     // Settled: flush the remainder exactly once per Hermes message.
     LaunchedEffect(state.messages) {
@@ -81,8 +94,9 @@ fun VoiceHost(session: ChatSession, speak: SpeakAloud) {
         val last = state.messages.lastOrNull { it.role == ChatMessage.Role.Hermes }
         if (last != null && last.id != lastSpokenId.longValue) {
             lastSpokenId.longValue = last.id
-            // #31: an answer that settled off-screen is the NOTIFICATION's news, not speech's.
-            if (liveOnScreen) speak.finish(last.text)
+            // #31: an answer that settled off-screen is the NOTIFICATION's news, not speech's —
+            // unless this answer's voice already started while the wearer was looking.
+            if (liveOnScreen || speaking) speak.finish(last.text)
             else android.util.Log.i("HermesWear", "voice suppressed — answer settled off-screen")
         }
     }

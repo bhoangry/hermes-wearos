@@ -99,6 +99,8 @@ class GatewayStt(
         stopping = false
         val cfg = Watchkit.config.value
         val buffer = ArrayDeque<ByteArray>()
+        // The capture loop appends/prunes while the fallback coroutine replays: iterate a copy.
+        val bufferLock = Any()
         var bufferBytes = 0
         // WIRE side (Opus/AAC/PCM per MicCodec): frames encoded from the FIRST chunk are queued
         // here until the socket opens, then flushed IN ORDER — an Ogg stream whose header page
@@ -124,7 +126,7 @@ class GatewayStt(
                 try {
                     vosk.eventsFromFrames(
                         frames = flow {
-                            buffer.forEach { emit(it) } // replay EVERYTHING — nothing lost
+                            synchronized(bufferLock) { ArrayList(buffer) }.forEach { emit(it) } // replay EVERYTHING — nothing lost
                             while (true) {
                                 val f = live.receiveCatching()
                                 if (f.isClosed || f.isFailure) break
@@ -197,10 +199,12 @@ class GatewayStt(
                 if (n <= 0) continue
                 SttLevel.publish(SttLevel.fromPcm16(frame, n)) // "it IS hearing you" meter (#13)
                 val chunk = frame.copyOf(n)
-                buffer.addLast(chunk)
-                bufferBytes += n
-                while (bufferBytes > BUFFER_MAX_BYTES && buffer.size > 1) {
-                    bufferBytes -= buffer.removeFirst().size
+                synchronized(bufferLock) {
+                    buffer.addLast(chunk)
+                    bufferBytes += n
+                    while (bufferBytes > BUFFER_MAX_BYTES && buffer.size > 1) {
+                        bufferBytes -= buffer.removeFirst().size
+                    }
                 }
                 // Encode first (cheap), then route: fallback replays PCM into Vosk; the gateway
                 // lane gets wire frames in strict order. A dead encoder degrades to raw PCM —
